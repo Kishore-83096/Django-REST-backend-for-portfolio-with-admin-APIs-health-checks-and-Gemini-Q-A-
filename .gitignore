@@ -23,7 +23,7 @@ local_settings.py
 # Environment variables
 .env
 .env.*
-!.env.example
+.env.example
 *.env
 *.local
 
@@ -68,6 +68,7 @@ pip-wheel-metadata/
 .coverage.*
 coverage.xml
 htmlcov/
+test_media/
 
 # Docker
 docker-compose.override.yml
