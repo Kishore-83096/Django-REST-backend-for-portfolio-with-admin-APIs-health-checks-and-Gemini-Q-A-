@@ -2,11 +2,13 @@ from unittest.mock import MagicMock, patch
 from datetime import date
 
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from .models import Contact, Education, Experience, Profile, Project, Skill
+from .models import Contact, Education, Experience, Profile, Project, Resume, Skill
 
 
 class HealthCheckAPITests(APITestCase):
@@ -62,6 +64,13 @@ class HealthCheckAPITests(APITestCase):
         self.assertEqual(response.data["cloud_storage"], "down")
 
 
+@override_settings(
+    STORAGES={
+        "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+        "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+    },
+    MEDIA_ROOT="test_media",
+)
 class PortfolioAdminCreateAPITests(APITestCase):
     def setUp(self):
         self.user_model = get_user_model()
@@ -129,7 +138,33 @@ class PortfolioAdminCreateAPITests(APITestCase):
         self.assertEqual(Contact.objects.count(), 1)
         self.assertEqual(Contact.objects.first().email, payload["email"])
 
+    def test_admin_can_create_resume(self):
+        profile = Profile.objects.create(full_name="Jay", email="jay@example.com")
+        pdf_file = SimpleUploadedFile(
+            "resume.pdf",
+            b"%PDF-1.4 test resume content",
+            content_type="application/pdf",
+        )
+        payload = {
+            "profile": profile.id,
+            "title": "Backend Resume",
+            "file": pdf_file,
+        }
+        self.client.force_authenticate(user=self.admin_user)
+        response = self.client.post(reverse("portfolio-create-resume"), payload, format="multipart")
 
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Resume.objects.count(), 1)
+        self.assertTrue(Resume.objects.first().file.name.startswith("resumes/"))
+
+
+@override_settings(
+    STORAGES={
+        "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+        "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+    },
+    MEDIA_ROOT="test_media",
+)
 class PortfolioAllDataAPITests(APITestCase):
     def test_public_can_fetch_all_portfolio_data(self):
         profile = Profile.objects.create(
@@ -173,6 +208,15 @@ class PortfolioAllDataAPITests(APITestCase):
             github="https://github.com/jay",
             email="contact@example.com",
         )
+        Resume.objects.create(
+            profile=profile,
+            title="Main Resume",
+            file=SimpleUploadedFile(
+                "resume.pdf",
+                b"%PDF-1.4 profile resume content",
+                content_type="application/pdf",
+            ),
+        )
 
         response = self.client.get(reverse("portfolio-all-data"))
 
@@ -185,5 +229,9 @@ class PortfolioAllDataAPITests(APITestCase):
         self.assertEqual(len(response.data["profiles"][0]["projects"]), 1)
         self.assertEqual(len(response.data["profiles"][0]["education"]), 1)
         self.assertEqual(len(response.data["profiles"][0]["contacts"]), 1)
+        self.assertIn("resume", response.data["profiles"][0])
+        self.assertEqual(response.data["profiles"][0]["resume"]["title"], "Main Resume")
+        self.assertIn("/resumes/", response.data["profiles"][0]["resume"]["file"])
+        self.assertTrue(response.data["profiles"][0]["resume"]["file"].endswith(".pdf"))
 
 # Create your tests here.

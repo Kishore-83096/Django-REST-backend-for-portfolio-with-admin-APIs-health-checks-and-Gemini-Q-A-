@@ -142,3 +142,32 @@ class Contact(models.Model):
 
     def __str__(self):
         return self.email
+
+
+class Resume(models.Model):
+    profile = models.OneToOneField(Profile, on_delete=models.CASCADE, related_name="resume")
+    title = models.CharField(max_length=255, blank=True, default="")
+    file = models.FileField(upload_to="resumes/")
+    uploaded_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Resume - {self.profile.full_name}"
+
+    def save(self, *args, **kwargs):
+        old_file = None
+        if self.pk:
+            try:
+                old_file = Resume.objects.only("file").get(pk=self.pk).file
+            except Resume.DoesNotExist:
+                old_file = None
+
+        super().save(*args, **kwargs)
+
+        new_file_name = self.file.name if self.file else ""
+        if old_file and old_file.name and old_file.name != new_file_name:
+            _delete_file(old_file)
+
+    def delete(self, *args, **kwargs):
+        resume_file = self.file
+        super().delete(*args, **kwargs)
+        _delete_file(resume_file)

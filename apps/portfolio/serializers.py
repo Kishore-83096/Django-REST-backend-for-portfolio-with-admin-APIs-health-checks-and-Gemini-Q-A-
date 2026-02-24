@@ -1,9 +1,19 @@
 from rest_framework import serializers
 
-from .models import Contact, Education, Experience, Profile, Project, Skill
+from .models import Contact, Education, Experience, Profile, Project, Resume, Skill
 
 
 class SafeImageField(serializers.ImageField):
+    def to_representation(self, value):
+        if not value:
+            return None
+        try:
+            return super().to_representation(value)
+        except Exception:
+            return value.name
+
+
+class SafeFileField(serializers.FileField):
     def to_representation(self, value):
         if not value:
             return None
@@ -62,6 +72,14 @@ class ContactSerializer(serializers.ModelSerializer):
         fields = "__all__"
 
 
+class ResumeSerializer(serializers.ModelSerializer):
+    file = SafeFileField(required=True)
+
+    class Meta:
+        model = Resume
+        fields = "__all__"
+
+
 class ProfileDetailSerializer(serializers.ModelSerializer):
     profile_image = SafeImageField(read_only=True)
     skills = SkillSerializer(many=True, read_only=True)
@@ -69,6 +87,7 @@ class ProfileDetailSerializer(serializers.ModelSerializer):
     projects = ProjectSerializer(many=True, read_only=True)
     education = EducationSerializer(many=True, read_only=True)
     contacts = ContactSerializer(many=True, read_only=True)
+    resume = ResumeSerializer(read_only=True)
 
     class Meta:
         model = Profile
@@ -86,4 +105,5 @@ class ProfileDetailSerializer(serializers.ModelSerializer):
             "projects",
             "education",
             "contacts",
+            "resume",
         )

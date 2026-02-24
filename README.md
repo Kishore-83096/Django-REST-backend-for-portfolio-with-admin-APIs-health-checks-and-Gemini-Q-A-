@@ -153,7 +153,7 @@ python manage.py runserver
 - `.dockerignore`
 - `docker-compose.yml`
 
-### Run With Docker Compose
+### Run With Docker Compose (Local)
 
 Build and start:
 ```powershell
@@ -176,12 +176,60 @@ API will be available at:
 ### Notes
 
 - Container uses your `.env` via `env_file` in `docker-compose.yml`.
-- Startup command runs migrations automatically before server start.
+- Startup entrypoint can run migrations (`RUN_MIGRATIONS=true`) and static collection (`COLLECTSTATIC=true`).
 - If you use Google Cloud Storage private credentials, mount your service account JSON and set `GOOGLE_APPLICATION_CREDENTIALS` in `.env`.
+
+## Deploy to Google Cloud Run via GitHub
+
+This repo now includes:
+- `.github/workflows/deploy-cloud-run.yml`
+- `entrypoint.sh` for consistent container startup in Cloud Run and local Docker
+
+### 1. Prepare Google Cloud
+
+1. Create Artifact Registry repository (Docker format) in your target region.
+2. Create Cloud Run service name (or let deploy create it).
+3. Create a service account with at least:
+   - `roles/run.admin`
+   - `roles/iam.serviceAccountUser`
+   - `roles/artifactregistry.writer`
+4. Configure Workload Identity Federation for GitHub Actions and allow that GitHub repo to impersonate the service account.
+
+### 2. Configure GitHub Repo Settings
+
+Add repository **Variables**:
+- `GCP_PROJECT_ID`
+- `GCP_REGION` (example: `asia-south1`)
+- `GCP_ARTIFACT_REPOSITORY`
+- `CLOUD_RUN_SERVICE`
+
+Add repository **Secrets**:
+- `GCP_WORKLOAD_IDENTITY_PROVIDER`
+- `GCP_SERVICE_ACCOUNT` (email, e.g. `deploy-sa@project.iam.gserviceaccount.com`)
+
+### 3. Configure Runtime Environment in Cloud Run
+
+Set runtime env vars in Cloud Run (or extend workflow command):
+- `SECRET_KEY`
+- `ALLOWED_HOSTS` (include your Cloud Run URL host)
+- `CSRF_TRUSTED_ORIGINS` (https URL for your frontend and/or API domain)
+- Database settings (`DATABASE_URL` recommended) if not using SQLite
+- `GEMINI_API_KEY`
+- GCS vars if using media storage (`GS_BUCKET_NAME`, `GS_PROJECT_ID`, etc.)
+
+### 4. Deploy
+
+- Push to `main`, or run the workflow manually from Actions.
+- Workflow builds Docker image, pushes to Artifact Registry, then deploys to Cloud Run.
+
+### 5. Migrations
+
+Current workflow deploys with `RUN_MIGRATIONS=False` for safer scaling behavior.
+Run migrations explicitly during release (Cloud Run job, CI step, or one-off container run).
 
 ## Environment Variables
 
-Important keys from `.env`:
+Important keys from `.env` (see `.env.example`):
 
 - `SECRET_KEY`
 - `DEBUG`

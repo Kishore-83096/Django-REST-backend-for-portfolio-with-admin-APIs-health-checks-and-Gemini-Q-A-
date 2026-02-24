@@ -8,7 +8,7 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, BasePermission
 from rest_framework.response import Response
 
-from .models import Contact, Education, Experience, Profile, Project, Skill
+from .models import Contact, Education, Experience, Profile, Project, Resume, Skill
 from .serializers import (
     ContactSerializer,
     EducationSerializer,
@@ -17,6 +17,7 @@ from .serializers import (
     ProfileDetailSerializer,
     ProfileSerializer,
     ProjectSerializer,
+    ResumeSerializer,
     SkillSerializer,
 )
 
@@ -75,13 +76,17 @@ def health_check(request):
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def portfolio_all_data(request):
-    profiles = Profile.objects.prefetch_related(
-        "skills",
-        "experiences",
-        "projects",
-        "education",
-        "contacts",
-    ).all()
+    profiles = (
+        Profile.objects.select_related("resume")
+        .prefetch_related(
+            "skills",
+            "experiences",
+            "projects",
+            "education",
+            "contacts",
+        )
+        .all()
+    )
     serializer = ProfileDetailSerializer(profiles, many=True)
     return Response({"profiles": serializer.data}, status=status.HTTP_200_OK)
 
@@ -124,5 +129,12 @@ class EducationCreateAPIView(generics.CreateAPIView):
 class ContactCreateAPIView(generics.CreateAPIView):
     queryset = Contact.objects.all()
     serializer_class = ContactSerializer
+    permission_classes = [IsSuperUser]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+
+class ResumeCreateAPIView(generics.CreateAPIView):
+    queryset = Resume.objects.all()
+    serializer_class = ResumeSerializer
     permission_classes = [IsSuperUser]
     parser_classes = [MultiPartParser, FormParser, JSONParser]

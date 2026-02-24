@@ -6,6 +6,13 @@ services:
     container_name: portfolio_django_api
     env_file:
       - .env
+    environment:
+      PORT: 8080
+      RUN_MIGRATIONS: "true"
+      COLLECTSTATIC: "false"
+      GOOGLE_APPLICATION_CREDENTIALS: /gcp/adc.json
+    volumes:
+      - C:/Users/JAY14/AppData/Roaming/gcloud/application_default_credentials.json:/gcp/adc.json:ro
     ports:
       - "8000:8080"
     restart: unless-stopped

@@ -12,12 +12,53 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 
 import os
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
+
+
+def env_bool(name, default=False):
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+def env_list(name, default=""):
+    raw = os.getenv(name, default)
+    return [item.strip() for item in str(raw).split(",") if item.strip()]
+
+
+def parse_database_url(database_url):
+    parsed = urlparse(database_url)
+    engine_map = {
+        "postgres": "django.db.backends.postgresql",
+        "postgresql": "django.db.backends.postgresql",
+        "postgresql_psycopg2": "django.db.backends.postgresql",
+        "sqlite": "django.db.backends.sqlite3",
+    }
+    engine = engine_map.get(parsed.scheme)
+    if not engine:
+        raise ValueError(f"Unsupported DATABASE_URL scheme: {parsed.scheme}")
+
+    if engine == "django.db.backends.sqlite3":
+        db_name = unquote(parsed.path or "").lstrip("/") or str(BASE_DIR / "db.sqlite3")
+    else:
+        db_name = unquote((parsed.path or "").lstrip("/"))
+
+    return {
+        "ENGINE": engine,
+        "NAME": db_name,
+        "USER": unquote(parsed.username or ""),
+        "PASSWORD": unquote(parsed.password or ""),
+        "HOST": parsed.hostname or "",
+        "PORT": str(parsed.port or ""),
+        "CONN_MAX_AGE": int(os.getenv("DB_CONN_MAX_AGE", "600")),
+    }
 
 
 # Quick-start development settings - unsuitable for production
@@ -30,22 +71,18 @@ SECRET_KEY = os.getenv(
 )
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.getenv("DEBUG", "True").strip().lower() in ("1", "true", "yes", "on")
-
-ALLOWED_HOSTS = [
-    host.strip()
-    for host in os.getenv("ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
-    if host.strip()
-]
+DEBUG = env_bool("DEBUG", True)
+ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "127.0.0.1,localhost")
+CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS", "")
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", os.getenv("Gemini_api_key", ""))
 GEMINI_DEFAULT_MODEL = os.getenv("GEMINI_DEFAULT_MODEL", "gemini-2.5-flash-lite")
 
-_cors_origins = os.getenv("cors_allowed_origin", "")
+_cors_origins = env_list("cors_allowed_origin", "")
 CORS_ALLOWED_ORIGINS = [
-    origin.strip()
-    for origin in _cors_origins.split(",")
-    if origin.strip() and origin.strip().lower() != "not_configured"
+    origin
+    for origin in _cors_origins
+    if origin.lower() != "not_configured"
 ]
 
 
@@ -99,25 +136,108 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
-_db_engine = os.getenv("DB_ENGINE", os.getenv("ENGINE", "")).strip()
-if _db_engine:
+_database_url = os.getenv("DATABASE_URL", "").strip()
+if _database_url:
     DATABASES = {
-        "default": {
-            "ENGINE": _db_engine,
-            "NAME": os.getenv("DB_NAME", os.getenv("NAME", "")).strip(),
-            "USER": os.getenv("DB_USER", os.getenv("USER", "")).strip(),
-            "PASSWORD": os.getenv("DB_PASSWORD", os.getenv("PASSWORD", "")).strip(),
-            "HOST": os.getenv("DB_HOST", os.getenv("HOST", "")).strip(),
-            "PORT": os.getenv("DB_PORT", os.getenv("DBPORT", "")).strip(),
-        }
+        "default": parse_database_url(_database_url)
     }
+    if env_bool("DB_SSL_REQUIRE", not DEBUG):
+        DATABASES["default"]["OPTIONS"] = {"sslmode": "require"}
 else:
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.sqlite3",
-            "NAME": BASE_DIR / "db.sqlite3",
+    _db_engine = os.getenv("DB_ENGINE", os.getenv("ENGINE", "")).strip()
+    if _db_engine:
+        DATABASES = {
+            "default": {
+                "ENGINE": _db_engine,
+                "NAME": os.getenv("DB_NAME", os.getenv("NAME", "")).strip(),
+                "USER": os.getenv("DB_USER", os.getenv("USER", "")).strip(),
+                "PASSWORD": os.getenv("DB_PASSWORD", os.getenv("PASSWORD", "")).strip(),
+                "HOST": os.getenv("DB_HOST", os.getenv("HOST", "")).strip(),
+                "PORT": os.getenv("DB_PORT", os.getenv("DBPORT", "")).strip(),
+                "CONN_MAX_AGE": int(os.getenv("DB_CONN_MAX_AGE", "600")),
+            }
         }
+    else:
+        DATABASES = {
+            "default": {
+                "ENGINE": "django.db.backends.sqlite3",
+                "NAME": BASE_DIR / "db.sqlite3",
+            }
+        }
+
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_SSL_REDIRECT = env_bool("SECURE_SSL_REDIRECT", True)
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = int(os.getenv("SECURE_HSTS_SECONDS", "31536000"))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = env_bool("SECURE_HSTS_INCLUDE_SUBDOMAINS", True)
+    SECURE_HSTS_PRELOAD = env_bool("SECURE_HSTS_PRELOAD", True)
+else:
+    SECURE_SSL_REDIRECT = False
+
+USE_X_FORWARDED_HOST = env_bool("USE_X_FORWARDED_HOST", True)
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = "DENY"
+
+if not ALLOWED_HOSTS and not DEBUG:
+    raise RuntimeError("ALLOWED_HOSTS must be set when DEBUG is False.")
+
+if not DEBUG and not CSRF_TRUSTED_ORIGINS:
+    default_host = ALLOWED_HOSTS[0] if ALLOWED_HOSTS else ""
+    if default_host and "." in default_host and "*" not in default_host:
+        CSRF_TRUSTED_ORIGINS = [f"https://{default_host}"]
+
+
+if env_bool("CORS_ALLOW_ALL_ORIGINS", False):
+    CORS_ALLOW_ALL_ORIGINS = True
+
+if CORS_ALLOWED_ORIGINS:
+    CORS_ALLOW_CREDENTIALS = True
+
+
+# Static and media files
+STATIC_URL = "/static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
+
+_media_url = os.getenv("MEDIA_URL", "").strip()
+if _media_url and "{GS_BUCKET_NAME}" in _media_url:
+    _media_url = _media_url.replace("{GS_BUCKET_NAME}", os.getenv("GS_BUCKET_NAME", "").strip())
+
+_gs_bucket_name = os.getenv("GS_BUCKET_NAME", "").strip()
+_gs_project_id = os.getenv("GS_PROJECT_ID", "").strip()
+_default_file_storage = os.getenv("DEFAULT_FILE_STORAGE", "").strip()
+
+STORAGES = {
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+    },
+}
+
+if _gs_bucket_name:
+    GS_BUCKET_NAME = _gs_bucket_name
+    if _gs_project_id:
+        GS_PROJECT_ID = _gs_project_id
+    GS_QUERYSTRING_AUTH = env_bool("GS_QUERYSTRING_AUTH", False)
+
+    STORAGES["default"] = {
+        "BACKEND": _default_file_storage or "storages.backends.gcloud.GoogleCloudStorage",
     }
+    MEDIA_URL = (
+        _media_url or f"https://storage.googleapis.com/{GS_BUCKET_NAME}/"
+    ).strip()
+else:
+    STORAGES["default"] = {"BACKEND": "django.core.files.storage.FileSystemStorage"}
+    MEDIA_URL = (_media_url or "/media/").strip()
+    MEDIA_ROOT = BASE_DIR / "media"
+
+if MEDIA_URL and not MEDIA_URL.endswith("/"):
+    MEDIA_URL = f"{MEDIA_URL}/"
+
+if STATIC_URL and not STATIC_URL.endswith("/"):
+    STATIC_URL = f"{STATIC_URL}/"
+
+ASK_RESPONSE_CACHE_SIZE = int(os.getenv("ASK_RESPONSE_CACHE_SIZE", "300"))
 
 
 # Password validation
@@ -150,41 +270,5 @@ USE_I18N = True
 
 USE_TZ = True
 
-
-# Static files (CSS, JavaScript, Images)
-# https://docs.djangoproject.com/en/6.0/howto/static-files/
-
-STATIC_URL = 'static/'
-
-_gs_bucket_name = os.getenv("GS_BUCKET_NAME", "").strip()
-_gs_project_id = os.getenv("GS_PROJECT_ID", "").strip()
-_default_file_storage = os.getenv("DEFAULT_FILE_STORAGE", "").strip()
-
-if _gs_bucket_name:
-    GS_BUCKET_NAME = _gs_bucket_name
-    if _gs_project_id:
-        GS_PROJECT_ID = _gs_project_id
-    GS_QUERYSTRING_AUTH = os.getenv("GS_QUERYSTRING_AUTH", "False").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-        "on",
-    )
-
-    STORAGES = {
-        "default": {
-            "BACKEND": _default_file_storage or "storages.backends.gcloud.GoogleCloudStorage",
-        },
-        "staticfiles": {
-            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
-        },
-    }
-    MEDIA_URL = os.getenv(
-        "MEDIA_URL",
-        f"https://storage.googleapis.com/{GS_BUCKET_NAME}/",
-    ).strip()
-else:
-    MEDIA_URL = os.getenv("MEDIA_URL", "/media/").strip()
-    MEDIA_ROOT = BASE_DIR / "media"
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'

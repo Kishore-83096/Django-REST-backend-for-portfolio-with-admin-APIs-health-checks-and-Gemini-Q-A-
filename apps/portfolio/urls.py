@@ -6,6 +6,7 @@ from .views import (
     ExperienceCreateAPIView,
     ProfileCreateAPIView,
     ProjectCreateAPIView,
+    ResumeCreateAPIView,
     SkillCreateAPIView,
     health_check,
     portfolio_all_data,
@@ -28,4 +29,5 @@ urlpatterns = [
         name="portfolio-create-education",
     ),
     path("admin/contacts/", ContactCreateAPIView.as_view(), name="portfolio-create-contact"),
+    path("admin/resumes/", ResumeCreateAPIView.as_view(), name="portfolio-create-resume"),
 ]
