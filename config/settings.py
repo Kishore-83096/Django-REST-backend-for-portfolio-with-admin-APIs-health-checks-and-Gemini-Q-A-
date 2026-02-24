@@ -108,7 +108,7 @@ if _db_engine:
             "USER": os.getenv("DB_USER", os.getenv("USER", "")).strip(),
             "PASSWORD": os.getenv("DB_PASSWORD", os.getenv("PASSWORD", "")).strip(),
             "HOST": os.getenv("DB_HOST", os.getenv("HOST", "")).strip(),
-            "PORT": os.getenv("DB_PORT", os.getenv("PORT", "")).strip(),
+            "PORT": os.getenv("DB_PORT", os.getenv("DBPORT", "")).strip(),
         }
     }
 else:
