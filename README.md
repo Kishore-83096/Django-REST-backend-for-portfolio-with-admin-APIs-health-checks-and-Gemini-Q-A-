@@ -145,6 +145,40 @@ python manage.py migrate
 python manage.py runserver
 ```
 
+## Docker
+
+### Files Added
+
+- `Dockerfile`
+- `.dockerignore`
+- `docker-compose.yml`
+
+### Run With Docker Compose
+
+Build and start:
+```powershell
+docker compose up --build
+```
+
+Run in detached mode:
+```powershell
+docker compose up --build -d
+```
+
+Stop:
+```powershell
+docker compose down
+```
+
+API will be available at:
+- `http://127.0.0.1:8000/api/`
+
+### Notes
+
+- Container uses your `.env` via `env_file` in `docker-compose.yml`.
+- Startup command runs migrations automatically before server start.
+- If you use Google Cloud Storage private credentials, mount your service account JSON and set `GOOGLE_APPLICATION_CREDENTIALS` in `.env`.
+
 ## Environment Variables
 
 Important keys from `.env`:

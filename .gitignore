@@ -24,6 +24,16 @@ local_settings.py
 .env
 .env.*
 !.env.example
+*.env
+*.local
+
+# Cloud credentials / keys
+*.pem
+*.key
+*.p12
+*.crt
+*service-account*.json
+*credentials*.json
 
 # Static/media build artifacts
 staticfiles/
@@ -58,3 +68,6 @@ pip-wheel-metadata/
 .coverage.*
 coverage.xml
 htmlcov/
+
+# Docker
+docker-compose.override.yml
